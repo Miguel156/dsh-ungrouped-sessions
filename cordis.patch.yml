@@ -1,0 +1,3 @@
+- insert:
+    - id: ungrouped-sessions
+      name: 'dsh-ungrouped-sessions'

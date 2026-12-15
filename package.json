@@ -1,0 +1,71 @@
+{
+  "name": "dsh-ungrouped-sessions",
+  "version": "0.1.0",
+  "description": "Starts new sessions under Ungrouped and lets you link or move existing sessions between workspaces from the context menu, with the session's effective working directory following the destination workspace.",
+  "license": "MIT",
+  "author": {
+    "name": "Miguel",
+    "url": "https://github.com/Miguel156"
+  },
+  "homepage": "https://github.com/Miguel156/dsh-ungrouped-sessions#readme",
+  "bugs": {
+    "url": "https://github.com/Miguel156/dsh-ungrouped-sessions/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Miguel156/dsh-ungrouped-sessions.git"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "sessions",
+    "workspace",
+    "sidebar",
+    "context-menu",
+    "ungrouped"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "docs",
+    "README.md",
+    "README.pt-BR.md",
+    "CHANGELOG.md",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "check": "node --check index.js && node --check client.js",
+    "test": "node test/host.test.mjs && node test/client.test.mjs",
+    "prepublishOnly": "npm run check && npm test"
+  },
+  "engines": {
+    "dsh": "0.3.0-rc.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-context-menu"
+      ]
+    }
+  }
+}
