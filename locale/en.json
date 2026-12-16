@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Ungrouped sessions",
-    "description": "Starts a new session under Ungrouped when no workspace is chosen explicitly, with the composer ready for the first prompt even without a workspace. Right-click a session to link it to a workspace, move it to another workspace, or unlink it back to Ungrouped; linking or moving into a workspace makes that workspace folder the session's effective working directory so tools read and create files there. An explicitly chosen directory is preserved. Explicit workspace choices keep their destination. The assignment is durable and requires DeepSeek Harness 0.3.0-rc.2.",
+    "description": "Starts a new session under Ungrouped when no workspace is chosen explicitly, with the composer ready for the first prompt even without a workspace. Right-click a session to link it to a workspace, move it to another workspace, or unlink it back to Ungrouped; linking or moving into a workspace makes that workspace folder the session's effective working directory so tools read and create files there. An explicitly chosen directory is preserved. Explicit workspace choices keep their destination. The assignment is durable and requires DeepSeek Harness 0.3.0-rc.3.",
     "detail": "docs/DETAIL.md"
   }
 }

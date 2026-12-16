@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Sessões desagrupadas",
-    "description": "Abre uma nova sessão em Desagrupado quando nenhum espaço de trabalho é escolhido explicitamente, com o compositor pronto para o primeiro prompt mesmo sem workspace. Clique com o botão direito em uma sessão para vinculá-la a um espaço, movê-la para outro espaço ou desvinculá-la para Desagrupado; ao vincular ou mover para um espaço, a pasta do workspace passa a ser o diretório de trabalho efetivo da sessão, para que ferramentas leiam e criem arquivos nela. Um diretório escolhido explicitamente é preservado. Escolhas explícitas de workspace mantêm o destino. O vínculo é persistente e requer DeepSeek Harness 0.3.0-rc.2.",
+    "description": "Abre uma nova sessão em Desagrupado quando nenhum espaço de trabalho é escolhido explicitamente, com o compositor pronto para o primeiro prompt mesmo sem workspace. Clique com o botão direito em uma sessão para vinculá-la a um espaço, movê-la para outro espaço ou desvinculá-la para Desagrupado; ao vincular ou mover para um espaço, a pasta do workspace passa a ser o diretório de trabalho efetivo da sessão, para que ferramentas leiam e criem arquivos nela. Um diretório escolhido explicitamente é preservado. Escolhas explícitas de workspace mantêm o destino. O vínculo é persistente e requer DeepSeek Harness 0.3.0-rc.3.",
     "detail": "docs/DETAIL.pt-BR.md"
   }
 }

@@ -1,5 +1,19 @@
 # Changelog / Histórico de mudanças
 
+## 0.1.1 — 2026-12-16
+
+### English
+
+- Adds compatibility with DeepSeek Harness `0.3.0-rc.3`.
+- Widens `engines.dsh` from the exact `0.3.0-rc.2` requirement to `^0.3.0-rc.3`, accepting `0.3.0-rc.3` and later `0.3.x` releases while leaving `0.4.0` out.
+- No functional code changes; workspace and working-directory behavior is unchanged.
+
+### Português (Brasil)
+
+- Adiciona compatibilidade com o DeepSeek Harness `0.3.0-rc.3`.
+- Amplia o `engines.dsh` do requisito exato `0.3.0-rc.2` para `^0.3.0-rc.3`, aceitando `0.3.0-rc.3` e versões `0.3.x` posteriores, mas não `0.4.0`.
+- Sem mudanças funcionais no código; o comportamento de workspaces e do diretório de trabalho permanece o mesmo.
+
 ## 0.1.0 — 2026-12-14
 
 ### English

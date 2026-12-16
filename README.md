@@ -8,10 +8,10 @@
 
 ## Status and requirements
 
-- **DeepSeek Harness `0.3.0-rc.2`** — tested and pinned to this release.
+- **DeepSeek Harness `0.3.0-rc.3`** — tested on this release. `engines.dsh` accepts `0.3.x` releases before `0.4.0` (`^0.3.0-rc.3`).
 - Built for the DSH Web UI shipped with DSH Desktop, including its workspace sidebar, Hero picker, context menus, and composer.
 - No runtime dependencies, build step, or telemetry.
-- The plugin uses DSH's workspace and working-directory services and a few of that release's workspace registry internals; see [Compatibility and known limitations](#compatibility-and-known-limitations).
+- The plugin uses DSH's workspace and working-directory services and a few workspace registry internals; see [Compatibility and known limitations](#compatibility-and-known-limitations).
 - The package is experimental. Plugins run third-party code with the permissions of your DSH profile; read [SECURITY.md](SECURITY.md).
 
 ## Features
@@ -97,7 +97,7 @@ The plugin itself makes no network requests, collects no telemetry, has no runti
 
 ## Compatibility and known limitations
 
-- **Pinned to DSH `0.3.0-rc.2`.** `engines.dsh` is exact because the plugin depends on that release's workspace registry/controller and working-directory internals. A newer DSH release may require adjustments; the plugin is not claimed compatible with other versions.
+- **Compatible with DSH `0.3.0-rc.3` and later `0.3.x` releases.** `engines.dsh` is `^0.3.0-rc.3` because the plugin depends on DSH's workspace registry/controller and working-directory internals. A `0.4.0` upgrade may require adjustments and is not claimed compatible until declared and tested.
 - **Ungrouped sessions without a workspace** use DSH's default Host directory (or the last working directory after unlinking) until linked; the plugin does not invent a workspace folder.
 - **Unlinking does not reset the directory.** It intentionally keeps the last folder and updates on the next link.
 - **Fewer native workspace checks for moved sessions.** Membership is maintained by this plugin as an overlay over DSH's workspace registry so sessions can move even when their immutable header `cwd` does not match the target workspace. If the plugin is disabled or removed, custom memberships are no longer applied and affected sessions may reappear as ungrouped; `workspace-root/change` events already written to a session remain in its history.

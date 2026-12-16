@@ -3,7 +3,7 @@
  * Session header's immutable cwd, and keeps the effective working directory
  * in sync with the destination Workspace unless the user explicitly moved it.
  *
- * DSH 0.3.0-rc.2 resolves membership from WorkspaceRegistry.sessionPaths.
+ * DSH 0.3.0-rc.3 resolves membership from WorkspaceRegistry.sessionPaths.
  * This plugin owns a small durable overlay and reapplies it after every
  * registry header reindex. The only public RPC reused is
  * workspaceController.insertSessionBefore; it is extended to accept an
@@ -65,7 +65,7 @@ export function apply(ctx, config = {}) {
     || typeof workingDirectory.set !== 'function'
     || typeof sessionController.resolveAgent !== 'function') {
     throw new Error(
-      `${PREFIX} requires the DSH 0.3.0-rc.2 workspace registry/controller and working-directory internals`,
+      `${PREFIX} requires the DSH 0.3.0-rc.3 workspace registry/controller and working-directory internals`,
     )
   }
 

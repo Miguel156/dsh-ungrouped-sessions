@@ -4,7 +4,7 @@
 
 ### Supported versions
 
-Security fixes are applied to the latest `0.1.x` release. Compatibility is currently limited to DeepSeek Harness `0.3.0-rc.2`.
+Security fixes are applied to the latest `0.1.x` release. Compatibility is declared for DeepSeek Harness `0.3.0-rc.3` and later `0.3.x` releases via `^0.3.0-rc.3`.
 
 ### Reporting a vulnerability
 
@@ -25,7 +25,7 @@ Do not include credentials, session contents, or personal file paths in a public
 
 ### Versões suportadas
 
-Correções de segurança são aplicadas à versão `0.1.x` mais recente. A compatibilidade está limitada atualmente ao DeepSeek Harness `0.3.0-rc.2`.
+Correções de segurança são aplicadas à versão `0.1.x` mais recente. A compatibilidade está declarada para o DeepSeek Harness `0.3.0-rc.3` e versões `0.3.x` posteriores via `^0.3.0-rc.3`.
 
 ### Relato de vulnerabilidade
 

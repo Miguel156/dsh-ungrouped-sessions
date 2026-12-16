@@ -8,10 +8,10 @@
 
 ## Status e requisitos
 
-- **DeepSeek Harness `0.3.0-rc.2`** — testado e fixado nessa versão.
+- **DeepSeek Harness `0.3.0-rc.3`** — testado nesta versão. O `engines.dsh` aceita versões `0.3.x` anteriores a `0.4.0` (`^0.3.0-rc.3`).
 - Feito para a interface Web do DSH distribuída com o DSH Desktop, incluindo a barra lateral de espaços, o seletor do Hero, os menus de contexto e o compositor.
 - Sem dependências de runtime, sem etapa de build e sem telemetria.
-- O plugin usa os serviços de workspace e diretório de trabalho do DSH e alguns detalhes internos do registro de espaços dessa versão; veja [Compatibilidade e limitações](#compatibilidade-e-limitações).
+- O plugin usa os serviços de workspace e diretório de trabalho do DSH e alguns detalhes internos do registro de espaços; veja [Compatibilidade e limitações](#compatibilidade-e-limitações).
 - O pacote é experimental. Plugins executam código de terceiros com as permissões do seu perfil DSH; leia [SECURITY.md](SECURITY.md).
 
 ## Recursos
@@ -97,7 +97,7 @@ O plugin em si não faz requisições de rede, não coleta telemetria, não poss
 
 ## Compatibilidade e limitações
 
-- **Fixado ao DSH `0.3.0-rc.2`.** O `engines.dsh` é exato porque o plugin depende do registro/controlador de workspaces e dos detalhes internos do diretório de trabalho dessa versão. Uma versão mais nova do DSH pode exigir ajustes; não há promessa de compatibilidade com outras versões.
+- **Compatível com o DSH `0.3.0-rc.3` e versões `0.3.x` posteriores.** O `engines.dsh` é `^0.3.0-rc.3` porque o plugin depende do registro/controlador de workspaces e dos detalhes internos do diretório de trabalho do DSH. Uma atualização para `0.4.0` pode exigir ajustes e não há promessa de compatibilidade até ser declarada e testada.
 - **Sessões em Desagrupado sem workspace** usam o diretório padrão do Host do DSH (ou o último diretório após desvincular) até serem vinculadas; o plugin não inventa uma pasta de workspace.
 - **Desvincular não redefine o diretório.** Ele mantém intencionalmente a última pasta e atualiza no próximo vínculo.
 - **Menos verificações nativas de workspace para sessões movidas.** O vínculo é mantido pelo plugin como uma camada sobre o registro de workspaces do DSH, permitindo mover sessões mesmo quando o `cwd` imutável do cabeçalho não corresponde ao workspace de destino. Se o plugin for desativado ou removido, os vínculos personalizados deixam de ser aplicados e as sessões afetadas podem reaparecer como desagrupadas; eventos `workspace-root/change` já gravados na sessão permanecem no histórico dela.
