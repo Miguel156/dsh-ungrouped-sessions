@@ -1,6 +1,6 @@
 {
   "name": "dsh-ungrouped-sessions",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Starts new sessions under Ungrouped and lets you link or move existing sessions between workspaces from the context menu, with the session's effective working directory following the destination workspace.",
   "license": "MIT",
   "author": {
@@ -50,7 +50,7 @@
     "prepublishOnly": "npm run check && npm test"
   },
   "engines": {
-    "dsh": "^0.3.0-rc.3"
+    "dsh": "^0.4.0-rc.1"
   },
   "publishConfig": {
     "access": "public"

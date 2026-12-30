@@ -7,6 +7,7 @@ window.__ModuleLoader__.load({
     const NS = 'ungroupedSessions'
     const UNGROUPED_TARGET = '__dsh_ungrouped_sessions__:detach'
     const UNGROUPED_DRAFT_WORKSPACE_ID = '__dsh_ungrouped_draft__'
+    const UNGROUPED_DRAFT_ENVIRONMENT_ID = '__dsh_ungrouped_draft_environment__'
 
     const en = {
       'menu.moveToWorkspace': 'Move to workspace',
@@ -110,6 +111,7 @@ window.__ModuleLoader__.load({
                   ...base.items,
                   {
                     workspaceId: UNGROUPED_DRAFT_WORKSPACE_ID,
+                    defaultEnvironmentId: UNGROUPED_DRAFT_ENVIRONMENT_ID,
                     path: '',
                     title,
                     sessionIds: draftIds,

@@ -39,8 +39,8 @@ const uiWorkspace = {
 
 let snapshot = {
   items: [
-    { workspaceId: 'w1', title: 'Alpha', path: 'C:\\A', sessionIds: ['s1'], createdAt: '', updatedAt: '' },
-    { workspaceId: 'w2', title: 'Beta', path: 'C:\\B', sessionIds: [], createdAt: '', updatedAt: '' },
+    { workspaceId: 'w1', defaultEnvironmentId: 'envA', title: 'Alpha', path: 'C:\\A', sessionIds: ['s1'], createdAt: '', updatedAt: '' },
+    { workspaceId: 'w2', defaultEnvironmentId: 'envB', title: 'Beta', path: 'C:\\B', sessionIds: [], createdAt: '', updatedAt: '' },
   ],
   archivedSessionIds: [],
   pinnedSessionIds: [],
@@ -182,6 +182,7 @@ let decorated = ctx.workspaces.list.getSnapshot()
 let synthetic = decorated.items.find(item => item.workspaceId === '__dsh_ungrouped_draft__')
 assert.ok(synthetic)
 assert.equal(synthetic.title, 'Ungrouped')
+assert.equal(synthetic.defaultEnvironmentId, '__dsh_ungrouped_draft_environment__')
 assert.deepEqual([...synthetic.sessionIds], ['s-old'])
 assert.equal(synthetic.createdAt, undefined)
 assert.equal(decorated.items.filter(item => item.workspaceId !== '__dsh_ungrouped_draft__').length, 2)

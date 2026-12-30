@@ -1,5 +1,27 @@
 # Changelog / Histórico de mudanças
 
+## 0.2.0 — 2026-12-30
+
+### English
+
+- Breaking: requires DeepSeek Harness `0.4.0-rc.1` or a later `0.4.x` release (`engines.dsh: ^0.4.0-rc.1`). DSH `0.3.x` is no longer supported.
+- Adapts the Host to DSH 0.4 Workspace environments. A Workspace owns a default environment with directories; its main directory is read through `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)` instead of the removed `Workspace.path`.
+- Uses the native durable Workspace account methods `attachSession`, `detachSession`, and `insertSessionBefore` for cross-Workspace moves and unlinking. The header-cwd index overlay, `Workspace.path` reads, and the fork-specific attach wrapper were removed.
+- Preserves the context-menu moves, effective working-directory synchronization, explicit-directory override protection, rollback, restart reconciliation, and v1 state migration.
+- Adds the required `defaultEnvironmentId` to the client's transient Ungrouped draft Workspace view.
+- Documents a DSH 0.4 limitation: moving changes Workspace membership and the effective main folder, but does not replace the environment a Session recorded on its first turn. Additional folders granted by `dsh-session-environment` may still come from that earlier environment.
+- Rewrites the Host test suite around fake Workspace environments and native membership; extends the client tests for the new Workspace view field.
+
+### Português (Brasil)
+
+- Mudança incompatível: requer DeepSeek Harness `0.4.0-rc.1` ou uma versão `0.4.x` posterior (`engines.dsh: ^0.4.0-rc.1`). O DSH `0.3.x` não é mais suportado.
+- Adapta o Host aos ambientes de Workspace do DSH 0.4. O Workspace tem um ambiente padrão com diretórios; sua pasta principal é lida por `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)`, em vez do removido `Workspace.path`.
+- Usa os métodos duráveis nativos de conta de Workspace `attachSession`, `detachSession` e `insertSessionBefore` para movimentos entre Workspaces e desvincular. Foram removidos o overlay do índice por `cwd` do cabeçalho, as leituras de `Workspace.path` e o wrapper de anexação específico para bifurcações.
+- Preserva os movimentos pelo menu de contexto, a sincronização do diretório de trabalho efetivo, a proteção de diretório escolhido explicitamente, o rollback, a reconciliação após reinício e a migração do estado v1.
+- Adiciona o `defaultEnvironmentId` obrigatório à visão transitória do Workspace de rascunho Desagrupado no cliente.
+- Documenta uma limitação do DSH 0.4: mover altera o vínculo ao Workspace e a pasta principal efetiva, mas não substitui o ambiente que a sessão registrou no primeiro turno. Pastas adicionais concedidas por `dsh-session-environment` podem continuar vindo desse ambiente anterior.
+- Reescreve a suíte de testes do Host em torno de ambientes e vínculos nativos simulados; amplia os testes do cliente para o novo campo de visão do Workspace.
+
 ## 0.1.1 — 2026-12-16
 
 ### English

@@ -15,94 +15,119 @@ function fakeSystem() {
     ['sExplicit', 'C:\\orig'], ['sExplicitMoved', 'C:\\default'], ['sRemote', 'C:\\default'],
     ['sRollback', 'C:\\default'], ['sCwdFail', 'C:\\default'],
   ])
-  const realCwdBySession = new Map(headerCwdBySession)
   const effectiveCwdBySession = new Map(headerCwdBySession)
   effectiveCwdBySession.set('sExplicit', 'C:\\custom')
   const remoteHosts = new Map()
   const workingDirectoryCalls = []
   const resolveCalls = []
   const originalCalls = []
-  const records = new Map([
-    ['w1', { path: 'C:\\projA', title: 'Alpha', sessionIds: ['sNativeA'], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }],
-    ['w2', { path: 'C:\\projB', title: 'Beta', sessionIds: ['sNativeB'], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }],
-    ['w3', { path: 'C:\\projC', title: 'Gamma', sessionIds: ['sNativeC'], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }],
-    ['w4', { path: 'C:\\custom', title: 'Custom', sessionIds: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }],
-  ])
-  const allHeaders = [...headerCwdBySession].map(([id, cwd]) => ({ id, cwd }))
+  const membership = { writes: 0 }
+  const headers = new Map([...headerCwdBySession].map(([id, cwd]) => [id, { id, cwd }]))
   const agents = new Map()
   for (const [id, cwd] of headerCwdBySession) {
     agents.set(id, { id, session: { id, header: { id, cwd } } })
   }
-  const registry = {
-    headers: new Map(allHeaders.map(header => [header.id, header])),
-    sessionPaths: new Map(realCwdBySession),
-    missingSessionPaths: new Set(),
-    invalidSessionPaths: new Map(),
-    entities: new Map(),
-    candidateMatches(id, targetPath) { return this.sessionPaths.get(id) === targetPath || this.missingSessionPaths.has(id) },
-    get(id) { return this.entities.get(id) },
-    list() { return [...records.keys()].map(id => this.entities.get(id)) },
-    async indexHeaders(headers) {
-      this.headers.clear()
-      this.sessionPaths.clear()
-      for (const header of headers) {
-        this.headers.set(header.id, header)
-        this.sessionPaths.set(header.id, realCwdBySession.get(header.id))
-      }
-    },
-    async readSessionHeader(id) {
-      if (!headerCwdBySession.has(id)) throw new Error(`unknown session ${id}`)
-      await this.indexHeaders(allHeaders)
-      return { id, cwd: headerCwdBySession.get(id) }
-    },
-    async resetIndexPathsToReal() { await this.indexHeaders(allHeaders) },
-  }
+  const createdAt = '2026-01-01T00:00:00.000Z'
+  const environmentRecords = new Map([
+    ['envA', { resources: [{ kind: 'dir', path: 'C:\\projA' }], createdAt, updatedAt: createdAt }],
+    ['envB', { resources: [{ kind: 'dir', path: 'C:\\projB' }], createdAt, updatedAt: createdAt }],
+    ['envC', { resources: [{ kind: 'dir', path: 'C:\\projC' }], createdAt, updatedAt: createdAt }],
+    ['envCustom', { resources: [{ kind: 'dir', path: 'C:\\custom' }], createdAt, updatedAt: createdAt }],
+  ])
+  const records = new Map([
+    ['w1', { defaultEnvironmentId: 'envA', title: 'Alpha', sessionIds: ['sNativeA'], createdAt, updatedAt: createdAt }],
+    ['w2', { defaultEnvironmentId: 'envB', title: 'Beta', sessionIds: ['sNativeB'], createdAt, updatedAt: createdAt }],
+    ['w3', { defaultEnvironmentId: 'envC', title: 'Gamma', sessionIds: ['sNativeC'], createdAt, updatedAt: createdAt }],
+    ['w4', { defaultEnvironmentId: 'envCustom', title: 'Custom', sessionIds: [], createdAt, updatedAt: createdAt }],
+  ])
   class FakeWorkspace {
     constructor(id, record) { this.id = id; this.record = record }
-    get path() { return this.record.path }
+    get defaultEnvironmentId() { return this.record.defaultEnvironmentId }
     get title() { return this.record.title }
     get createdAt() { return this.record.createdAt }
     get updatedAt() { return this.record.updatedAt }
-    get sessionIds() { return this.record.sessionIds.filter(id => registry.candidateMatches(id, this.record.path)) }
+    get sessionIds() { return this.record.sessionIds.filter(id => headers.has(id)) }
     async mutate(fn) {
       const current = this.record
       const changed = fn(current)
-      const filtered = {
-        ...changed,
-        sessionIds: changed.sessionIds.filter(id => registry.candidateMatches(id, changed.path)),
-      }
-      if (changed === current && filtered.sessionIds.length === current.sessionIds.length) return
-      filtered.updatedAt = new Date().toISOString()
-      this.record = filtered
-      records.set(this.id, filtered)
+      if (changed === current) return
+      this.record = { ...changed, updatedAt: new Date().toISOString() }
+      records.set(this.id, this.record)
+      membership.writes += 1
+    }
+    async attachSession(id) {
+      if (!headers.has(id)) throw new Error(`cannot attach session '${id}': no such session`)
+      await this.mutate((record) => {
+        if (record.sessionIds.includes(id)) return record
+        for (const [ownerId, other] of records) {
+          if (ownerId !== this.id && other.sessionIds.includes(id)) {
+            const error = new Error(`cannot attach session '${id}': workspace '${ownerId}' already accounts it`)
+            error.code = 'WORKSPACE_SESSION_OWNED'
+            throw error
+          }
+        }
+        return { ...record, sessionIds: [id, ...record.sessionIds] }
+      })
     }
     async detachSession(id) {
       await this.mutate(record => record.sessionIds.includes(id)
         ? { ...record, sessionIds: record.sessionIds.filter(candidate => candidate !== id) }
         : record)
     }
-    async attachSession(id) {
-      const realCwd = realCwdBySession.get(id)
-      if (realCwd === undefined) throw new Error(`cannot attach session '${id}': unknown`)
-      if (realCwd !== this.record.path) {
-        throw new Error(`cannot attach session '${id}' to workspace '${this.record.path}': its cwd resolves to '${realCwd}'`)
-      }
-      await this.mutate(record => record.sessionIds.includes(id)
-        ? record
-        : { ...record, sessionIds: [id, ...record.sessionIds] })
+    async insertSessionBefore(id, beforeId) {
+      await this.mutate((record) => {
+        if (!record.sessionIds.includes(id)) {
+          throw new Error(`cannot move session '${id}' in workspace '${this.id}': the session is not accounted`)
+        }
+        if (beforeId !== undefined && !record.sessionIds.includes(beforeId)) {
+          throw new Error(`cannot move session '${id}' before '${beforeId}' in workspace '${this.id}': anchor not accounted`)
+        }
+        if (beforeId === id) return record
+        const without = record.sessionIds.filter(candidate => candidate !== id)
+        const at = beforeId === undefined ? without.length : without.indexOf(beforeId)
+        const sessionIds = [...without.slice(0, at), id, ...without.slice(at)]
+        return sessionIds.every((candidate, index) => candidate === record.sessionIds[index])
+          ? record
+          : { ...record, sessionIds }
+      })
     }
   }
-  for (const [id, record] of records) registry.entities.set(id, new FakeWorkspace(id, record))
-  const snapshot = workspace => ({
-    workspaceId: workspace.id, path: workspace.path, title: workspace.title,
-    sessionIds: [...workspace.sessionIds], createdAt: workspace.createdAt, updatedAt: workspace.updatedAt,
-  })
+  const entities = new Map()
+  for (const [id, record] of records) entities.set(id, new FakeWorkspace(id, record))
+  const environments = {
+    get(id) {
+      const record = environmentRecords.get(id)
+      return record === undefined ? undefined : { id, ...record }
+    },
+    require(id) {
+      const environment = this.get(id)
+      if (environment === undefined) throw new Error(`no environment has the id '${id}'`)
+      return environment
+    },
+    mainDirectory(id) { return this.require(id).resources[0].path },
+  }
+  const registry = {
+    environments,
+    get(id) { return entities.get(id) },
+    list() { return [...records.keys()].map(id => entities.get(id)) },
+  }
+  const snapshot = (workspace) => {
+    const environment = environments.get(workspace.defaultEnvironmentId)
+    const updatedAt = environment !== undefined && Date.parse(environment.updatedAt) > Date.parse(workspace.updatedAt)
+      ? environment.updatedAt
+      : workspace.updatedAt
+    return {
+      workspaceId: workspace.id, defaultEnvironmentId: workspace.defaultEnvironmentId,
+      path: environments.mainDirectory(workspace.defaultEnvironmentId), title: workspace.title,
+      sessionIds: [...workspace.sessionIds], createdAt: workspace.createdAt, updatedAt,
+    }
+  }
   const controller = {
     async insertSessionBefore(request) {
       originalCalls.push({ ...request })
       const workspace = registry.get(request.workspaceId)
-      if (!workspace) throw new Error('workspace not found')
-      if (!workspace.sessionIds.includes(request.sessionId)) throw new Error('session not accounted')
+      if (!workspace) throw new Error(`workspace "${request.workspaceId}" not found`)
+      await workspace.insertSessionBefore(request.sessionId, request.beforeSessionId)
       return { workspace: snapshot(workspace) }
     },
   }
@@ -137,9 +162,9 @@ function fakeSystem() {
     }
   }
   return {
-    registry, controller, records, headerCwdBySession, effectiveCwdBySession, remoteHosts,
+    registry, controller, records, environmentRecords, headers, effectiveCwdBySession, remoteHosts,
     originalCalls, workingDirectory, workingDirectoryCalls, resolveCalls, sessionController,
-    makeContext,
+    membership, makeContext,
   }
 }
 
@@ -148,32 +173,44 @@ try {
   const stateFile = path.join(temp, 'assignments.json')
   const system = fakeSystem()
   const {
-    registry, controller, records, effectiveCwdBySession, remoteHosts, originalCalls,
-    workingDirectory, workingDirectoryCalls, resolveCalls, makeContext,
+    registry, controller, records, environmentRecords, effectiveCwdBySession, remoteHosts, originalCalls,
+    workingDirectory, workingDirectoryCalls, resolveCalls, membership, makeContext,
   } = system
+  const originalInsert = controller.insertSessionBefore
+  const registryGet = registry.get
+  const registryList = registry.list
   const first = makeContext()
   apply(first.ctx, { stateFile })
+  assert.equal(registry.get, registryGet, 'the plugin must not wrap registry.get')
+  assert.equal(registry.list, registryList, 'the plugin must not wrap registry.list')
+  assert.notEqual(controller.insertSessionBefore, originalInsert)
   const ws = id => registry.get(id)
   const readState = async () => JSON.parse(await fs.readFile(stateFile, 'utf8'))
   const assignment = async id => (await readState()).assignments[id]
-  assert.equal(registry.get('w1').sessionIds.length, 1)
+  assert.equal(ws('w1').sessionIds.length, 1)
 
-  // 1. Ungrouped -> workspace: membership and real effective cwd both move.
-  await controller.insertSessionBefore({ workspaceId: 'w1', sessionId: 's1' })
+  // 1. Ungrouped -> workspace: native membership and effective cwd both move.
+  // The fixture Workspace has no `.path`; the directory must come from its environment.
+  let result = await controller.insertSessionBefore({ workspaceId: 'w1', sessionId: 's1' })
   assert.deepEqual(ws('w1').sessionIds, ['s1', 'sNativeA'])
   assert.equal(effectiveCwdBySession.get('s1'), 'C:\\projA')
   assert.deepEqual(await assignment('s1'), { workspaceId: 'w1', managedCwd: 'C:\\projA' })
   assert.equal((await readState()).version, 2)
-  assert.equal(originalCalls.length, 0, 'custom attach must not delegate to original')
+  assert.equal(originalCalls.length, 0, 'cross-workspace move must not delegate to original')
   assert.ok(workingDirectoryCalls.some(call => call.sessionId === 's1' && call.path === 'C:\\projA'))
+  assert.equal(result.workspace.path, 'C:\\projA')
+  assert.equal(result.workspace.defaultEnvironmentId, 'envA')
+  assert.deepEqual([...result.workspace.sessionIds], ['s1', 'sNativeA'])
 
-  // 2. Between workspaces: cwd follows the new workspace and old record is pruned.
-  await controller.insertSessionBefore({ workspaceId: 'w2', sessionId: 's1' })
+  // 2. Between workspaces: cwd follows the destination main directory and old record is pruned.
+  result = await controller.insertSessionBefore({ workspaceId: 'w2', sessionId: 's1' })
   assert.deepEqual(ws('w1').sessionIds, ['sNativeA'])
   assert.deepEqual(ws('w2').sessionIds, ['s1', 'sNativeB'])
   assert.equal(effectiveCwdBySession.get('s1'), 'C:\\projB')
   assert.deepEqual(await assignment('s1'), { workspaceId: 'w2', managedCwd: 'C:\\projB' })
-  assert.equal(records.get('w1').sessionIds.includes('s1'), false, 'old durable record must drop s1')
+  assert.equal(records.get('w1').sessionIds.includes('s1'), false, 'old durable account must drop s1')
+  assert.equal(result.workspace.path, 'C:\\projB')
+  assert.equal(result.workspace.defaultEnvironmentId, 'envB')
 
   // 3. Existing natively attached session -> another workspace updates cwd.
   await controller.insertSessionBefore({ workspaceId: 'w3', sessionId: 'sNativeA' })
@@ -182,42 +219,41 @@ try {
   assert.equal(effectiveCwdBySession.get('sNativeA'), 'C:\\projC')
   assert.deepEqual(await assignment('sNativeA'), { workspaceId: 'w3', managedCwd: 'C:\\projC' })
 
-  // 3b. Native attach with matching cwd stays native; a mismatched attach
-  // (as produced by forking a moved Session) installs membership + target cwd.
-  await ws('w2').attachSession('sNativeD')
-  assert.equal(ws('w2').sessionIds.includes('sNativeD'), true)
-  assert.equal(await assignment('sNativeD'), undefined)
-  assert.equal(effectiveCwdBySession.get('sNativeD'), 'C:\\projB')
+  // 3b. Native attach in DSH 0.4.0 no longer compares the header cwd; the
+  // plugin leaves that flow untouched and does not create a custom assignment.
   await ws('w2').attachSession('sChild')
   assert.equal(ws('w2').sessionIds.includes('sChild'), true)
-  assert.deepEqual(await assignment('sChild'), { workspaceId: 'w2', managedCwd: 'C:\\projB' })
-  assert.equal(effectiveCwdBySession.get('sChild'), 'C:\\projB')
+  assert.equal(await assignment('sChild'), undefined)
 
-  // 4. A full header reindex must not lose overridden memberships.
-  await registry.resetIndexPathsToReal()
-  assert.equal(ws('w2').sessionIds.includes('s1'), true)
-  assert.equal(ws('w3').sessionIds.includes('sNativeA'), true)
+  // 3c. Moving into a workspace before an explicit Session anchor honors it.
+  await controller.insertSessionBefore({ workspaceId: 'w3', sessionId: 'sNativeD', beforeSessionId: 'sNativeA' })
+  assert.deepEqual(ws('w3').sessionIds, ['sNativeD', 'sNativeA', 'sNativeC'])
+  assert.equal(effectiveCwdBySession.get('sNativeD'), 'C:\\projC')
+  assert.deepEqual(await assignment('sNativeD'), { workspaceId: 'w3', managedCwd: 'C:\\projC' })
 
-  // 5. Native reorder in the owning workspace still uses the original RPC.
-  await controller.insertSessionBefore({ workspaceId: 'w2', sessionId: 'sNativeB' })
+  // 4. Native reorder inside the owning workspace still uses the original RPC.
+  await controller.insertSessionBefore({ workspaceId: 'w2', sessionId: 'sChild', beforeSessionId: 'sNativeB' })
   assert.equal(originalCalls.length, 1)
-  assert.deepEqual(originalCalls[0], { workspaceId: 'w2', sessionId: 'sNativeB' })
+  assert.deepEqual(originalCalls[0], { workspaceId: 'w2', sessionId: 'sChild', beforeSessionId: 'sNativeB' })
+  assert.deepEqual(ws('w2').sessionIds, ['s1', 'sChild', 'sNativeB'])
 
-  // 6. Remove from workspace -> Ungrouped; cwd stays at the last working folder.
-  await controller.insertSessionBefore({ workspaceId: SENTINEL, sessionId: 's1' })
+  // 5. Remove from workspace -> Ungrouped; cwd stays at the last working folder.
+  result = await controller.insertSessionBefore({ workspaceId: SENTINEL, sessionId: 's1' })
   assert.equal(ws('w1').sessionIds.includes('s1'), false)
   assert.equal(ws('w2').sessionIds.includes('s1'), false)
   assert.equal(ws('w3').sessionIds.includes('s1'), false)
   assert.equal(effectiveCwdBySession.get('s1'), 'C:\\projB')
   assert.deepEqual(await assignment('s1'), { workspaceId: null, managedCwd: 'C:\\projB' })
+  assert.equal(result.workspace.workspaceId, 'w2')
+  assert.deepEqual([...result.workspace.sessionIds], ['sChild', 'sNativeB'])
 
-  // 7. Reattach so restart restoration can be tested; inherited cwd updates.
+  // 6. Reattach to w1 so restart reconciliation can be tested.
   await controller.insertSessionBefore({ workspaceId: 'w1', sessionId: 's1' })
-  assert.equal(ws('w1').sessionIds.includes('s1'), true)
+  assert.deepEqual(ws('w1').sessionIds, ['s1'])
   assert.equal(effectiveCwdBySession.get('s1'), 'C:\\projA')
   assert.deepEqual(await assignment('s1'), { workspaceId: 'w1', managedCwd: 'C:\\projA' })
 
-  // 8. Explicit override before the first workspace link is preserved, and is
+  // 7. Explicit override before the first workspace link is preserved, and is
   // remembered as explicit on later moves.
   await controller.insertSessionBefore({ workspaceId: 'w1', sessionId: 'sExplicit' })
   assert.equal(effectiveCwdBySession.get('sExplicit'), 'C:\\custom')
@@ -231,8 +267,7 @@ try {
   assert.equal(effectiveCwdBySession.get('sExplicit'), 'C:\\custom')
   assert.deepEqual(await assignment('sExplicit'), { workspaceId: 'w4', managedCwd: 'C:\\custom' })
 
-  // 8b. A directory explicitly changed after our inherited move is preserved
-  // too (current cwd differs from the managedCwd we last installed).
+  // 7b. A directory explicitly changed after an inherited move is preserved too.
   await controller.insertSessionBefore({ workspaceId: 'w1', sessionId: 'sExplicitMoved' })
   assert.equal(effectiveCwdBySession.get('sExplicitMoved'), 'C:\\projA')
   assert.deepEqual(await assignment('sExplicitMoved'), { workspaceId: 'w1', managedCwd: 'C:\\projA' })
@@ -248,16 +283,16 @@ try {
     workspaceId: 'w3', managedCwd: 'C:\\projA', explicitCwd: true,
   })
 
-  // 8c. A non-local execution host selection counts as an explicit override.
+  // 7c. A non-local execution host selection counts as an explicit override.
   remoteHosts.set('sRemote', { id: 'remote-1', cwd: '/remote' })
   await controller.insertSessionBefore({ workspaceId: 'w1', sessionId: 'sRemote' })
   assert.equal(effectiveCwdBySession.get('sRemote'), 'C:\\default')
   assert.deepEqual(await assignment('sRemote'), { workspaceId: 'w1', explicitCwd: true })
 
-  // 9. Unknown destination delegates to the original RPC (and its error).
-  await assert.rejects(() => controller.insertSessionBefore({ workspaceId: 'missing', sessionId: 's2' }), /workspace not found/)
+  // 8. Unknown destination delegates to the original RPC (and its error).
+  await assert.rejects(() => controller.insertSessionBefore({ workspaceId: 'missing', sessionId: 's2' }), /workspace "missing" not found/)
 
-  // 9b. A failure after the old account was detached restores the host account,
+  // 8b. A failure after the old account was detached restores the host account,
   // cwd, and durable assignment (no orphaned Session).
   await controller.insertSessionBefore({ workspaceId: 'w1', sessionId: 's2' })
   assert.equal(ws('w1').sessionIds.includes('s2'), true)
@@ -275,7 +310,7 @@ try {
   assert.equal(effectiveCwdBySession.get('s2'), 'C:\\projA')
   assert.deepEqual(await assignment('s2'), { workspaceId: 'w1', managedCwd: 'C:\\projA' })
 
-  // 9c. A failure of workingDirectory.set after membership writes rolls the
+  // 8c. A failure of workingDirectory.set after membership writes rolls the
   // membership, cwd, and state file back to the previous workspace.
   await controller.insertSessionBefore({ workspaceId: 'w1', sessionId: 'sCwdFail' })
   assert.equal(effectiveCwdBySession.get('sCwdFail'), 'C:\\projA')
@@ -296,33 +331,55 @@ try {
   assert.equal(effectiveCwdBySession.get('sCwdFail'), 'C:\\projA')
   assert.deepEqual(await assignment('sCwdFail'), { workspaceId: 'w1', managedCwd: 'C:\\projA' })
 
-  // 10. Simulated Host restart: registry drops non-matching members; plugin
-  // reload restores them from the durable file without resuming settled cold
-  // Sessions or touching explicit overrides.
+  // 9. Simulated plugin reload: DSH 0.4.0 keeps membership natively, so the
+  // plugin neither wraps registry indexes nor reorders already-settled accounts.
   for (const cleanup of first.cleanups) cleanup()
-  await registry.resetIndexPathsToReal()
-  assert.equal(ws('w1').sessionIds.includes('s1'), false, 'without the plugin the native cwd filter wins')
+  assert.equal(controller.insertSessionBefore, originalInsert)
+  assert.equal(ws('w1').sessionIds.includes('s1'), true, 'native membership survives without the plugin')
+  assert.equal(ws('w3').sessionIds.includes('sNativeA'), true)
+  assert.equal(ws('w4').sessionIds.includes('sExplicit'), true)
+  const writesBeforeReload = membership.writes
+  const w2OrderBeforeReload = [...ws('w2').sessionIds]
   const resolveBeforeRestart = resolveCalls.length
   const second = makeContext()
   apply(second.ctx, { stateFile })
-  await controller.insertSessionBefore({ workspaceId: 'w2', sessionId: 'sNativeB' })
-  assert.equal(ws('w1').sessionIds.includes('s1'), true, 'restored after plugin reload')
-  assert.equal(ws('w3').sessionIds.includes('sNativeA'), true, 'restored existing-session move')
-  assert.equal(ws('w4').sessionIds.includes('sExplicit'), true, 'restored explicit-to-inherited reset')
+  await controller.insertSessionBefore({ workspaceId: 'w2', sessionId: 'sChild', beforeSessionId: 'sChild' })
+  assert.equal(resolveCalls.length, resolveBeforeRestart, 'settled assignments should not resume cold Agents')
+  assert.equal(membership.writes, writesBeforeReload, 'reload must not reorder or reattach settled memberships')
+  assert.deepEqual(ws('w2').sessionIds, w2OrderBeforeReload)
+  assert.equal(ws('w1').sessionIds.includes('s1'), true)
+  assert.equal(ws('w3').sessionIds.includes('sNativeA'), true)
+  assert.equal(ws('w4').sessionIds.includes('sExplicit'), true)
   assert.equal(records.get('w1').sessionIds.filter(id => id === 's1').length, 1)
   assert.equal([...records.values()].filter(record => record.sessionIds.includes('s1')).length, 1)
   assert.equal(effectiveCwdBySession.get('s1'), 'C:\\projA')
   assert.equal(effectiveCwdBySession.get('sExplicit'), 'C:\\custom')
   assert.equal(effectiveCwdBySession.get('sExplicitMoved'), 'C:\\override')
-  assert.equal(resolveCalls.length, resolveBeforeRestart, 'settled assignments should not resume cold Agents')
 
-  // 11. Cleanup restores the original methods.
+  // 10. Cleanup restores the original method; a changed environment main folder
+  // is picked up on the next reconciliation unless the Session has an override.
   for (const cleanup of second.cleanups) cleanup()
-  assert.equal(Object.hasOwn(controller, 'insertSessionBefore'), true)
-  assert.equal(typeof registry.indexHeaders, 'function')
+  assert.equal(controller.insertSessionBefore, originalInsert)
+  const envC = environmentRecords.get('envC')
+  envC.resources = [{ kind: 'dir', path: 'C:\\projC2' }]
+  envC.updatedAt = new Date().toISOString()
+  const writesBeforeDirectoryChange = membership.writes
+  const resolveBeforeDirectoryChange = resolveCalls.length
+  const third = makeContext()
+  apply(third.ctx, { stateFile })
+  await controller.insertSessionBefore({ workspaceId: 'w2', sessionId: 'sChild', beforeSessionId: 'sChild' })
+  assert.equal(effectiveCwdBySession.get('sNativeA'), 'C:\\projC2')
+  assert.deepEqual(await assignment('sNativeA'), { workspaceId: 'w3', managedCwd: 'C:\\projC2' })
+  assert.equal(effectiveCwdBySession.get('sNativeD'), 'C:\\projC2')
+  assert.deepEqual(await assignment('sNativeD'), { workspaceId: 'w3', managedCwd: 'C:\\projC2' })
+  assert.equal(effectiveCwdBySession.get('sExplicitMoved'), 'C:\\override')
+  assert.equal(membership.writes, writesBeforeDirectoryChange, 'reconcile moves only the effective directory')
+  assert.equal(resolveCalls.length, resolveBeforeDirectoryChange + 2)
+  for (const cleanup of third.cleanups) cleanup()
 
-  // 12. Version-1 state migration: old membership-only entries acquire the
-  // destination workspace folder on first reconciliation; explicit cwd stays.
+  // 11. Version-1 state migration: old membership-only entries acquire the
+  // destination workspace's main directory on first reconciliation; an
+  // explicit cwd stays.
   const legacyFile = path.join(temp, 'legacy-v1.json')
   await fs.writeFile(legacyFile, JSON.stringify({
     version: 1,
@@ -331,7 +388,7 @@ try {
   const legacy = fakeSystem()
   const legacyContext = legacy.makeContext()
   apply(legacyContext.ctx, { stateFile: legacyFile })
-  await legacy.controller.insertSessionBefore({ workspaceId: 'w2', sessionId: 'sNativeB' })
+  await legacy.controller.insertSessionBefore({ workspaceId: 'w2', sessionId: 'sNativeB', beforeSessionId: 'sNativeB' })
   const migrated = JSON.parse(await fs.readFile(legacyFile, 'utf8'))
   assert.equal(migrated.version, 2)
   assert.equal(legacy.registry.get('w1').sessionIds.includes('s1'), true)
@@ -342,7 +399,7 @@ try {
   assert.deepEqual(migrated.assignments.sChild, { workspaceId: null })
   for (const cleanup of legacyContext.cleanups) cleanup()
 
-  console.log('HOST TESTS OK: cwd inheritance, override preservation, cross-workspace, detach, fork attach, reindex, restart, rollback, v1 migration, cleanup')
+  console.log('HOST TESTS OK: environment directories, native membership, cross-workspace moves, anchors, detach, explicit override, rollback, restart, cleanup, v1 migration')
 } finally {
   await fs.rm(temp, { recursive: true, force: true })
 }

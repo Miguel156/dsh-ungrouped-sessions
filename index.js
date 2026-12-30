@@ -1,13 +1,14 @@
 /**
- * Host half: keeps DSH's durable Workspace membership independent from a
- * Session header's immutable cwd, and keeps the effective working directory
- * in sync with the destination Workspace unless the user explicitly moved it.
+ * Host half: keeps the effective working directory in sync with the
+ * destination Workspace unless the user explicitly moved it.
  *
- * DSH 0.3.0-rc.3 resolves membership from WorkspaceRegistry.sessionPaths.
- * This plugin owns a small durable overlay and reapplies it after every
- * registry header reindex. The only public RPC reused is
- * workspaceController.insertSessionBefore; it is extended to accept an
- * ungrouped target and to attach a Session that is not yet accounted.
+ * DSH 0.4.0-rc.1 accounts Workspace membership by Session id and stores each
+ * Workspace's folders in its default environment. Membership therefore no
+ * longer needs an overlay over a header-cwd index. This plugin uses the public
+ * WorkspaceRegistry/Workspace APIs to move a Session between accounts, and
+ * extends workspaceController.insertSessionBefore with moving across
+ * Workspaces and detaching back to Ungrouped. It never writes an environment
+ * record: only the Session's effective directory is updated.
  */
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
@@ -56,16 +57,16 @@ export function apply(ctx, config = {}) {
 
   if (registry === undefined || controller === undefined
     || workingDirectory === undefined || sessionController === undefined
-    || !(registry.sessionPaths instanceof Map)
     || typeof registry.get !== 'function'
     || typeof registry.list !== 'function'
-    || typeof registry.indexHeaders !== 'function'
+    || registry.environments === undefined
+    || typeof registry.environments.mainDirectory !== 'function'
     || typeof controller.insertSessionBefore !== 'function'
     || typeof workingDirectory.get !== 'function'
     || typeof workingDirectory.set !== 'function'
     || typeof sessionController.resolveAgent !== 'function') {
     throw new Error(
-      `${PREFIX} requires the DSH 0.3.0-rc.3 workspace registry/controller and working-directory internals`,
+      `${PREFIX} requires the DSH 0.4.0-rc.1 workspace environment/controller and working-directory APIs`,
     )
   }
 
@@ -73,7 +74,6 @@ export function apply(ctx, config = {}) {
   const assignments = new Map()
   let operationTail = Promise.resolve()
   let ready = Promise.resolve()
-  let disposed = false
 
   const runOperation = (operation) => {
     const result = operationTail.then(operation)
@@ -81,26 +81,27 @@ export function apply(ctx, config = {}) {
     return result
   }
 
-  const recordHas = (workspace, sessionId) =>
-    Array.isArray(workspace.record?.sessionIds) && workspace.record.sessionIds.includes(sessionId)
-
   const hasSession = (workspace, sessionId) =>
-    recordHas(workspace, sessionId) || workspace.sessionIds.includes(sessionId)
+    Array.isArray(workspace.sessionIds) && workspace.sessionIds.includes(sessionId)
 
-  function applyIndexOverrides() {
-    if (disposed) return
-    for (const [sessionId, entry] of assignments) {
-      const target = entry.workspaceId
-      if (target === null) {
-        registry.sessionPaths.delete(sessionId)
-        registry.missingSessionPaths?.delete(sessionId)
-        continue
+  const mainDirectory = workspace => registry.environments.mainDirectory(workspace.defaultEnvironmentId)
+
+  function workspaceView(workspace) {
+    let updatedAt = workspace.updatedAt
+    if (typeof registry.environments.get === 'function') {
+      const environment = registry.environments.get(workspace.defaultEnvironmentId)
+      if (environment !== undefined && Date.parse(environment.updatedAt) > Date.parse(updatedAt)) {
+        updatedAt = environment.updatedAt
       }
-      const workspace = registry.get(target)
-      if (workspace === undefined) continue
-      registry.sessionPaths.set(sessionId, workspace.path)
-      registry.missingSessionPaths?.delete(sessionId)
-      registry.invalidSessionPaths?.delete(sessionId)
+    }
+    return {
+      workspaceId: workspace.id,
+      defaultEnvironmentId: workspace.defaultEnvironmentId,
+      path: mainDirectory(workspace),
+      title: workspace.title,
+      sessionIds: [...workspace.sessionIds],
+      createdAt: workspace.createdAt,
+      updatedAt,
     }
   }
 
@@ -158,13 +159,6 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  async function ensureHeader(sessionId) {
-    if (registry.headers instanceof Map && registry.headers.has(sessionId)) return
-    if (typeof registry.readSessionHeader === 'function') {
-      await registry.readSessionHeader(sessionId)
-    }
-  }
-
   async function resolveSessionAgent(sessionId) {
     const found = await sessionController.resolveAgent(sessionId)
     if (found !== null && typeof found === 'object' && 'error' in found) {
@@ -179,37 +173,23 @@ export function apply(ctx, config = {}) {
   }
 
   async function rawDetach(workspace, sessionId) {
-    if (typeof workspace.detachSession === 'function') {
-      await workspace.detachSession(sessionId)
-      return
+    if (typeof workspace.detachSession !== 'function') {
+      throw new Error(`${PREFIX} workspace ${workspace.id} exposes no detach operation`)
     }
-    if (typeof workspace.mutate === 'function') {
-      await workspace.mutate(record => record.sessionIds.includes(sessionId)
-        ? { ...record, sessionIds: record.sessionIds.filter(id => id !== sessionId) }
-        : record)
-      return
-    }
-    throw new Error(`${PREFIX} workspace ${workspace.id} exposes no detach operation`)
+    await workspace.detachSession(sessionId)
   }
 
   async function rawAttach(workspace, sessionId, beforeSessionId) {
-    if (typeof workspace.mutate !== 'function') {
+    if (typeof workspace.attachSession !== 'function') {
       throw new Error(`${PREFIX} workspace ${workspace.id} exposes no attach operation`)
     }
-    await workspace.mutate((record) => {
-      const without = record.sessionIds.filter(id => id !== sessionId)
-      let next
-      if (beforeSessionId !== undefined && without.includes(beforeSessionId)) {
-        const at = without.indexOf(beforeSessionId)
-        next = [...without.slice(0, at), sessionId, ...without.slice(at)]
-      } else {
-        next = [sessionId, ...without]
+    await workspace.attachSession(sessionId)
+    if (beforeSessionId !== undefined) {
+      if (typeof workspace.insertSessionBefore !== 'function') {
+        throw new Error(`${PREFIX} workspace ${workspace.id} exposes no reorder operation`)
       }
-      if (next.length === record.sessionIds.length && next.every((id, index) => id === record.sessionIds[index])) {
-        return record
-      }
-      return { ...record, sessionIds: next }
-    })
+      await workspace.insertSessionBefore(sessionId, beforeSessionId)
+    }
   }
 
   /**
@@ -227,16 +207,21 @@ export function apply(ctx, config = {}) {
     if (targetWorkspaceId !== null && target === undefined) {
       throw new Error(`Workspace "${targetWorkspaceId}" was not found`)
     }
-    if (target !== undefined) await ensureHeader(sessionId)
+    const targetDirectory = target === undefined ? undefined : mainDirectory(target)
+    if (target !== undefined && beforeSessionId !== undefined && !hasSession(target, beforeSessionId)) {
+      throw new Error(`${PREFIX} beforeSessionId "${beforeSessionId}" is not in the destination Workspace`)
+    }
 
     const hadPrevious = assignments.has(sessionId)
     const previous = assignments.get(sessionId)
     const previousOwners = registry.list().filter(workspace => hasSession(workspace, sessionId))
+    const targetAlreadyOwns = target !== undefined && hasSession(target, sessionId)
 
     // Determine whether the effective directory is still inherited from this
-    // plugin's last assignment (or still the immutable original project), or
-    // whether someone explicitly selected another directory (including a
-    // non-local execution host). An explicit override is never overwritten.
+    // plugin's last assignment (or the Workspace that natively owns the
+    // Session), or whether someone explicitly selected another directory
+    // (including a non-local execution host). An explicit override is never
+    // overwritten.
     let cwdPlan
     let explicitCwdDetected = false
     if (target !== undefined && enforceCwd) {
@@ -246,12 +231,16 @@ export function apply(ctx, config = {}) {
       const remoteHost = typeof workingDirectory.host === 'function'
         ? workingDirectory.host(agent.session)
         : undefined
-      const managedCwd = previous?.managedCwd
+      const managedCwd = typeof previous?.managedCwd === 'string' && previous.managedCwd !== ''
+        ? previous.managedCwd
+        : previous === undefined && previousOwners[0] !== undefined
+          ? mainDirectory(previousOwners[0])
+          : undefined
       // If the Session already points at the destination workspace folder,
       // there is no override to preserve; this also lets the user return to
       // inheritance by choosing a workspace whose folder is the current one.
       let explicitOverride = remoteHost !== undefined
-      if (!explicitOverride && !samePath(currentCwd, target.path)) {
+      if (!explicitOverride && !samePath(currentCwd, targetDirectory)) {
         explicitOverride = previous?.explicitCwd === true
           || (typeof managedCwd === 'string' && managedCwd !== ''
             ? !samePath(currentCwd, managedCwd)
@@ -263,15 +252,18 @@ export function apply(ctx, config = {}) {
         cwdPlan = {
           agent,
           currentCwd,
-          willChange: !samePath(currentCwd, target.path),
+          willChange: !samePath(currentCwd, targetDirectory),
         }
       }
     }
 
     const provisionalEntry = { workspaceId: targetWorkspaceId }
-    if (typeof previous?.managedCwd === 'string' && previous.managedCwd !== '') {
-      provisionalEntry.managedCwd = previous.managedCwd
-    }
+    const inheritedCwd = typeof previous?.managedCwd === 'string' && previous.managedCwd !== ''
+      ? previous.managedCwd
+      : previous === undefined && previousOwners[0] !== undefined
+        ? mainDirectory(previousOwners[0])
+        : undefined
+    if (inheritedCwd !== undefined) provisionalEntry.managedCwd = inheritedCwd
     if (previous?.explicitCwd === true || explicitCwdDetected) provisionalEntry.explicitCwd = true
     assignments.set(sessionId, provisionalEntry)
     let persisted = false
@@ -281,32 +273,36 @@ export function apply(ctx, config = {}) {
         await saveAssignments()
         persisted = true
       }
-      // Remove the Session from every durable account, including a stale or
-      // filtered slot in the destination, so exactly one account remains.
-      for (const workspace of registry.list()) {
-        if (hasSession(workspace, sessionId)) await rawDetach(workspace, sessionId)
-      }
+      // Use the native account APIs. DSH permits only one owner, and native
+      // attachSession prepends without comparing the Session header cwd.
       if (target === undefined) {
-        registry.sessionPaths.delete(sessionId)
-        registry.missingSessionPaths?.delete(sessionId)
-      } else {
-        registry.sessionPaths.set(sessionId, target.path)
-        registry.missingSessionPaths?.delete(sessionId)
-        registry.invalidSessionPaths?.delete(sessionId)
-        await rawAttach(target, sessionId, beforeSessionId)
-
-        if (cwdPlan !== undefined) {
-          let effectiveCwd = cwdPlan.currentCwd
-          if (cwdPlan.willChange) {
-            effectiveCwd = await workingDirectory.set(cwdPlan.agent, target.path)
-            changedCwd = true
-          }
-          const canonical = typeof effectiveCwd === 'string' && effectiveCwd !== ''
-            ? effectiveCwd
-            : target.path
-          assignments.set(sessionId, { workspaceId: targetWorkspaceId, managedCwd: canonical })
-          if (persist) await saveAssignments()
+        for (const workspace of registry.list()) {
+          if (hasSession(workspace, sessionId)) await rawDetach(workspace, sessionId)
         }
+      } else {
+        for (const workspace of registry.list()) {
+          if (workspace.id !== target.id && hasSession(workspace, sessionId)) {
+            await rawDetach(workspace, sessionId)
+          }
+        }
+        if (!targetAlreadyOwns) {
+          await rawAttach(target, sessionId, beforeSessionId)
+        } else if (beforeSessionId !== undefined) {
+          await target.insertSessionBefore(sessionId, beforeSessionId)
+        }
+      }
+
+      if (target !== undefined && cwdPlan !== undefined) {
+        let effectiveCwd = cwdPlan.currentCwd
+        if (cwdPlan.willChange) {
+          effectiveCwd = await workingDirectory.set(cwdPlan.agent, targetDirectory)
+          changedCwd = true
+        }
+        const canonical = typeof effectiveCwd === 'string' && effectiveCwd !== ''
+          ? effectiveCwd
+          : targetDirectory
+        assignments.set(sessionId, { workspaceId: targetWorkspaceId, managedCwd: canonical })
+        if (persist) await saveAssignments()
       }
     } catch (error) {
       if (changedCwd && cwdPlan !== undefined) {
@@ -321,7 +317,7 @@ export function apply(ctx, config = {}) {
       if (persist && persisted) {
         await saveAssignments().catch(rollbackError => warn('rollback save failed', rollbackError))
       }
-      // Restore the prior Workspace account(s) if a detach already committed
+      // Restore the prior Workspace account if a detach already committed
       // before a later write failed, so the Session never disappears from
       // every group. This is best-effort and never hides the original error.
       try {
@@ -334,15 +330,7 @@ export function apply(ctx, config = {}) {
         } else if (previous === undefined && previousOwners[0] !== undefined) {
           previousOwner = registry.get(previousOwners[0].id)
         }
-        if (previousOwner !== undefined) {
-          registry.sessionPaths.set(sessionId, previousOwner.path)
-          registry.missingSessionPaths?.delete(sessionId)
-          registry.invalidSessionPaths?.delete(sessionId)
-          await rawAttach(previousOwner, sessionId)
-        } else {
-          registry.sessionPaths.delete(sessionId)
-          registry.missingSessionPaths?.delete(sessionId)
-        }
+        if (previousOwner !== undefined) await rawAttach(previousOwner, sessionId)
       } catch (rollbackError) {
         warn(`could not roll back host membership for ${sessionId}`, rollbackError)
       }
@@ -364,7 +352,7 @@ export function apply(ctx, config = {}) {
       // reconcile them once. Settled entries skip resuming a cold Agent.
       const needsCwd = target !== undefined
         && entry.explicitCwd !== true
-        && !(typeof entry.managedCwd === 'string' && samePath(entry.managedCwd, target.path))
+        && !(typeof entry.managedCwd === 'string' && samePath(entry.managedCwd, mainDirectory(target)))
       try {
         await performAssignment(sessionId, entry.workspaceId, { persist: false, enforceCwd: needsCwd })
       } catch (error) {
@@ -389,65 +377,8 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  // Keep native attachment flows (notably Session forks) coherent with the
-  // overlay: a fork of a Session we moved inherits the original header cwd,
-  // which native attachSession would reject against the destination path.
-  // On that specific validation failure, apply the same durable assignment
-  // used by the context-menu move instead.
-  const wrappedEntityAttach = new Map()
-  function wrapWorkspaceForAttach(workspace) {
-    if (workspace === undefined || typeof workspace.attachSession !== 'function'
-      || wrappedEntityAttach.has(workspace)) return workspace
-    const originalAttach = workspace.attachSession
-    const wrappedAttach = async function wrappedAttach(sessionId) {
-      try {
-        return await originalAttach.call(workspace, sessionId)
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        if (!message.includes('cannot attach session')
-          || !/cwd|directory|does not resolve/.test(message)) {
-          throw error
-        }
-        await ready
-        try {
-          await ensureHeader(sessionId)
-        } catch {
-          throw error
-        }
-        await runOperation(async () => {
-          if (registry.get(workspace.id) === undefined) throw error
-          await performAssignment(sessionId, workspace.id, { persist: true })
-        })
-      }
-    }
-    workspace.attachSession = wrappedAttach
-    wrappedEntityAttach.set(workspace, { originalAttach, wrappedAttach })
-    return workspace
-  }
-
-  const hadOwnGet = Object.prototype.hasOwnProperty.call(registry, 'get')
-  const originalGet = registry.get
-  const hadOwnList = Object.prototype.hasOwnProperty.call(registry, 'list')
-  const originalList = registry.list
-  const wrappedGet = function wrappedGet(id) {
-    return wrapWorkspaceForAttach(originalGet.call(registry, id))
-  }
-  const wrappedList = function wrappedList() {
-    return originalList.call(registry).map(wrapWorkspaceForAttach)
-  }
-  registry.get = wrappedGet
-  registry.list = wrappedList
-
   const hadOwnInsert = Object.prototype.hasOwnProperty.call(controller, 'insertSessionBefore')
   const originalInsert = controller.insertSessionBefore
-  const hadOwnIndex = Object.prototype.hasOwnProperty.call(registry, 'indexHeaders')
-  const originalIndexHeaders = registry.indexHeaders
-
-  const wrappedIndexHeaders = async function wrappedIndexHeaders(headers) {
-    await originalIndexHeaders.call(registry, headers)
-    applyIndexOverrides()
-  }
-  registry.indexHeaders = wrappedIndexHeaders
 
   const wrappedInsert = async function wrappedInsert(request) {
     await ready
@@ -463,11 +394,11 @@ export function apply(ctx, config = {}) {
         if (current !== undefined) {
           await performAssignment(sessionId, null, { persist: true })
         }
-        const sample = registry.list()[0]
-        if (sample === undefined) {
+        const returned = current === undefined ? registry.list()[0] : registry.get(current.id) ?? current
+        if (returned === undefined) {
           throw new Error(`${PREFIX} no Workspace exists to return for an ungrouped move`)
         }
-        return { workspace: workspaceSnapshot(sample) }
+        return { workspace: workspaceView(returned) }
       })
     }
 
@@ -483,29 +414,12 @@ export function apply(ctx, config = {}) {
       }
       if (hasSession(target, sessionId)) return originalInsert.call(controller, request)
       await performAssignment(sessionId, workspaceId, { persist: true, beforeSessionId: request.beforeSessionId })
-      return { workspace: workspaceSnapshot(target) }
+      return { workspace: workspaceView(target) }
     })
   }
   controller.insertSessionBefore = wrappedInsert
 
   ctx.effect(() => () => {
-    disposed = true
-    if (registry.get === wrappedGet) {
-      if (hadOwnGet) registry.get = originalGet
-      else delete registry.get
-    }
-    if (registry.list === wrappedList) {
-      if (hadOwnList) registry.list = originalList
-      else delete registry.list
-    }
-    for (const [workspace, { originalAttach, wrappedAttach }] of wrappedEntityAttach) {
-      if (workspace.attachSession === wrappedAttach) workspace.attachSession = originalAttach
-    }
-    wrappedEntityAttach.clear()
-    if (registry.indexHeaders === wrappedIndexHeaders) {
-      if (hadOwnIndex) registry.indexHeaders = originalIndexHeaders
-      else delete registry.indexHeaders
-    }
     if (controller.insertSessionBefore === wrappedInsert) {
       if (hadOwnInsert) controller.insertSessionBefore = originalInsert
       else delete controller.insertSessionBefore
@@ -519,15 +433,4 @@ export function apply(ctx, config = {}) {
       warn('initial reconciliation failed', error)
     }
   })
-}
-
-function workspaceSnapshot(workspace) {
-  return {
-    workspaceId: workspace.id,
-    path: workspace.path,
-    title: workspace.title,
-    sessionIds: [...workspace.sessionIds],
-    createdAt: workspace.createdAt,
-    updatedAt: workspace.updatedAt,
-  }
 }
